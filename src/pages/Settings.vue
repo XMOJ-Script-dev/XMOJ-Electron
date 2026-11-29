@@ -1,11 +1,14 @@
 <script setup lang="ts">import { ref } from 'vue';
-import { CloudDownload, CloudUpload, Monitor, Moon, RotateCcw, Sun } from '@lucide/vue';
+import { CloudDownload, CloudUpload, Monitor, Moon, RotateCcw, Sun, Trash2 } from '@lucide/vue';
 import { Button } from '@/components/ui/button';
-import { pullCloudSettings, pushCloudSettings } from '@/services/api';
+import { clearPageCache, pullCloudSettings, pushCloudSettings } from '@/services/api';
 import { useToasts } from '@/stores/toasts';
+import { useSession } from '@/stores/session';
 import { applySyncedSettings, collectSyncedSettings, usePreferences, type Preferences, type ThemePreference, } from '@/stores/preferences';
 const { preferences, resolvedTheme, reset } = usePreferences();
 const toasts = useToasts();
+const session = useSession();
+const webBuild = import.meta.env.VITE_WEB_BUILD === 'true';
 const cloudBusy = ref(false);
 async function pullCloud(): Promise<void> {
     cloudBusy.value = true;
@@ -43,6 +46,23 @@ async function pushCloud(): Promise<void> {
     }
     finally {
         cloudBusy.value = false;
+    }
+}
+const cacheBusy = ref(false);
+async function clearCache(): Promise<void> {
+    cacheBusy.value = true;
+    try {
+        const cleared = await clearPageCache();
+        if (cleared > 0)
+            toasts.success(`已清除 ${cleared} 条页面缓存`);
+        else
+            toasts.info('没有需要清除的缓存');
+    }
+    catch (caught) {
+        toasts.error(caught instanceof Error ? caught.message : String(caught));
+    }
+    finally {
+        cacheBusy.value = false;
     }
 }
 const THEMES: {
@@ -157,25 +177,35 @@ const toggles: {
       </p>
     </section>
 
-    <!--
-      Cloud sync is explicit on purpose. The userscript uploads on a timer; doing
-      that here would silently overwrite an account's stored preferences.
-    -->
     <section class="space-y-3 rounded-xl border p-4">
       <h2 class="text-sm font-medium">云同步设置</h2>
       <p class="text-xs text-muted-foreground">
         把本机偏好上传到账号，或从账号下载覆盖本机。不会自动同步。
       </p>
+      <p v-if="webBuild && !session.state.authenticated" class="text-xs text-muted-foreground">
+        登录后可使用云同步；当前浏览器的偏好仍保存在本机。
+      </p>
       <div class="flex flex-wrap gap-2">
-        <Button variant="outline" size="sm" :disabled="cloudBusy" @click="pullCloud">
+        <Button variant="outline" size="sm" :disabled="cloudBusy || (webBuild && !session.state.authenticated)" @click="pullCloud">
           <CloudDownload />
           从账号下载
         </Button>
-        <Button variant="outline" size="sm" :disabled="cloudBusy" @click="pushCloud">
+        <Button variant="outline" size="sm" :disabled="cloudBusy || (webBuild && !session.state.authenticated)" @click="pushCloud">
           <CloudUpload />
           上传到账号
         </Button>
       </div>
+    </section>
+
+    <section class="space-y-3 rounded-xl border p-4">
+      <h2 class="text-sm font-medium">本地缓存</h2>
+      <p class="text-xs text-muted-foreground">
+        清除已缓存的页面数据，下次访问时重新从服务器加载。
+      </p>
+      <Button variant="outline" size="sm" :disabled="cacheBusy" @click="clearCache">
+        <Trash2 />
+        清除缓存
+      </Button>
     </section>
   </div>
 </template>

@@ -5,7 +5,7 @@ interface Entry {
     value: unknown;
     fetchedAt: number;
 }
-const CACHE_VERSION = 3;
+const CACHE_VERSION = 4;
 interface DiskPayload {
     version?: number;
     entries?: Record<string, Entry>;
@@ -17,7 +17,7 @@ const PERSISTED_PREFIXES = [
     'contest:list:',
     'contest:detail:',
     'contest:problems:',
-    'problemset:all',
+    'problemset:v2:all',
     'problem:',
 ];
 function isPersisted(key: string): boolean {

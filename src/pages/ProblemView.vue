@@ -1,62 +1,105 @@
 <script setup lang="ts">import { computed, onMounted, ref, watch } from 'vue';
-import { Check, Copy, Loader2, RefreshCw, Send } from '@lucide/vue';
+import { BookOpen, Check, ChevronLeft, Copy, Loader2, RefreshCw, Send } from '@lucide/vue';
 import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import AnnouncementBody from '@/components/AnnouncementBody.vue';
-import { fetchProblemDetail } from '@/services/api';
+import CodeEditor from '@/components/CodeEditor.vue';
+import { fetchProblemDetail, fetchStdCode } from '@/services/api';
 import { useCopy } from '@/composables/useClipboard';
 import { useErrorToast } from '@/composables/useErrorToast';
 import { useNavigation } from '@/stores/navigation';
-import { type ProblemDetail } from '@/shared/types';
+import { type ProblemCard, type ProblemDetail } from '@/shared/types';
+import { htmlToMarkdown } from '@/lib/markdown-copy';
 const navigation = useNavigation();
 const { copy, isCopied } = useCopy(2000);
 const problemId = ref(navigation.activeProblemId.value || 0);
+const contestId = computed(() => navigation.activeContestId.value);
 const problem = ref<ProblemDetail | null>(null);
 const loading = ref(false);
 const error = ref<string | null>(null);
 useErrorToast(error);
 const std = ref<string | null>(null);
 const stdError = ref<string | null>(null);
-const statementText = computed(() => textOf(problem.value?.statementHtml ?? ''));
+const stdLoading = ref(false);
+const stdDialogOpen = ref(false);
+const statementText = computed(() => cards.value.map(card => `## ${card.title}\n\n${cardMarkdown(card)}`).join('\n\n'));
 const cards = computed(() => problem.value?.cards ?? []);
-const hasSamples = computed(() => cards.value.some((card) => card.isSamples));
-function textOf(html: string): string {
-    if (!html)
-        return '';
-    const container = document.createElement('div');
-    container.innerHTML = html;
-    return (container.textContent ?? '').replace(/\n{3,}/g, '\n\n').trim();
+let request = 0;
+let stdRequest = 0;
+function cardMarkdown(card: ProblemCard): string {
+    const parts = card.isSamples ? card.samples.map((sample, index) =>
+        `### 样例输入 #${index + 1}\n\n\`\`\`\n${sample.input}\n\`\`\`\n\n### 样例输出 #${index + 1}\n\n\`\`\`\n${sample.output}\n\`\`\``) : [];
+    parts.push(htmlToMarkdown(card.html));
+    return parts.filter(Boolean).join('\n\n');
 }
-async function load(): Promise<void> {
+async function load(fromForm = false): Promise<void> {
     const id = Number(problemId.value);
     if (!Number.isFinite(id) || id <= 0) {
         error.value = '请输入有效的题目编号';
         return;
     }
     loading.value = true;
+    const current = ++request;
     error.value = null;
+    stdRequest += 1;
+    stdLoading.value = false;
     std.value = null;
     stdError.value = null;
     try {
-        const first = await fetchProblemDetail(id, true);
-        problem.value = first.value;
-        navigation.activeProblemId.value = id;
-        if (first.fromCache) {
-            const fresh = await fetchProblemDetail(id, false);
-            problem.value = fresh.value;
+        const fresh = await fetchProblemDetail(id, false);
+        if (current !== request) return;
+        if (/题目不可用/.test(fresh.value.title)) {
+            error.value = '题目不可用';
+            return;
         }
+        problem.value = fresh.value;
+        if (fromForm) navigation.viewProblem(id);
+        else if (contestId.value > 0) navigation.viewContestProblem(contestId.value, id);
+        else navigation.viewProblem(id);
     }
     catch (caught) {
+        if (current !== request) return;
         error.value = caught instanceof Error ? caught.message : String(caught);
-        problem.value = null;
     }
     finally {
-        loading.value = false;
+        if (current === request) loading.value = false;
     }
 }
 function goSubmit(): void {
-    navigation.submitProblem(Number(problemId.value));
+    navigation.submitProblem(problem.value?.id ?? Number(problemId.value), contestId.value);
+}
+async function loadStd(id: number): Promise<void> {
+    const current = ++stdRequest;
+    stdLoading.value = true;
+    std.value = null;
+    stdError.value = null;
+    try {
+        const result = (await fetchStdCode(id)) as {
+            Success: boolean;
+            Message?: string;
+            Data?: {
+                StdCode?: string;
+            };
+        };
+        if (current !== stdRequest) return;
+        if (!result.Success)
+            throw new Error(result.Message || '标程加载失败');
+        std.value = result.Data?.StdCode || null;
+    }
+    catch (caught) {
+        if (current !== stdRequest) return;
+        stdError.value = caught instanceof Error ? caught.message : String(caught);
+    }
+    finally {
+        if (current === stdRequest) stdLoading.value = false;
+    }
+}
+function openStd(): void {
+    stdDialogOpen.value = true;
+    if (!stdLoading.value && !std.value && problem.value)
+        void loadStd(problem.value.id);
 }
 watch(() => navigation.activeProblemId.value, (id) => {
     if (id > 0 && id !== problemId.value) {
@@ -82,7 +125,17 @@ onMounted(() => {
           <template v-else>输入题目编号以查看题面</template>
         </p>
       </div>
-      <div class="flex flex-wrap items-center gap-2">
+      <form class="flex flex-wrap items-center gap-2" @submit.prevent="load(true)">
+        <Button
+          v-if="contestId > 0"
+          type="button"
+          variant="outline"
+          size="sm"
+          @click="navigation.viewContest(contestId)"
+        >
+          <ChevronLeft />
+          返回竞赛
+        </Button>
         <Input
           id="problem-view-id"
           v-model.number="problemId"
@@ -90,21 +143,20 @@ onMounted(() => {
           placeholder="题目编号"
           inputmode="numeric"
         />
-        <Button variant="outline" size="sm" :disabled="loading" @click="load">
+        <Button type="submit" variant="outline" size="sm" :disabled="loading">
           <Loader2 v-if="loading" class="animate-spin" />
           <RefreshCw v-else />
           载入
         </Button>
-      </div>
+      </form>
     </div>
 
-    <div v-if="loading" class="space-y-2">
+    <div v-if="loading && !problem" class="space-y-2">
       <Skeleton class="h-10 w-full rounded-lg" />
       <Skeleton class="h-64 w-full rounded-lg" />
     </div>
 
     <template v-else-if="problem">
-      <!-- Problem information: the judge's `.jumbotron` header, as chips. -->
       <section class="rounded-xl" data-slot="problem-head">
         <div class="flex flex-wrap gap-2">
           <span
@@ -121,6 +173,10 @@ onMounted(() => {
             <Send />
             提交代码
           </Button>
+          <Button size="sm" variant="outline" @click="openStd">
+            <BookOpen />
+            查看标程
+          </Button>
           <Button size="sm" variant="outline" @click="copy(statementText, 'statement')">
             <Check v-if="isCopied('statement')" />
             <Copy v-else />
@@ -136,11 +192,11 @@ onMounted(() => {
         data-slot="problem-card"
       >
         <header class="flex items-center justify-between gap-2 border-b px-4 py-2.5">
-          <h2 class="text-sm font-medium">{{ card.title || `第 ${index + 1} 节` }}</h2>
+          <h2 class="text-sm font-semibold">{{ card.title }}</h2>
           <Button
             size="xs"
             variant="ghost"
-            @click="copy(textOf(card.html), `card-${index}`)"
+            @click="copy(cardMarkdown(card), `card-${index}`)"
           >
             <Check v-if="isCopied(`card-${index}`)" />
             <Copy v-else />
@@ -185,46 +241,10 @@ onMounted(() => {
               <pre class="overflow-x-auto px-3 py-2 font-mono text-xs">{{ sample.output }}</pre>
             </div>
           </div>
+          <AnnouncementBody v-if="card.html" class="text-sm leading-relaxed" :source="card.html" format="statement" />
         </div>
 
-        <AnnouncementBody v-else class="px-4 py-3 text-sm leading-relaxed" :source="card.html" />
-      </article>
-
-      <article v-if="cards.length === 0" class="rounded-xl border bg-card" data-slot="problem-card">
-        <header class="flex items-center justify-between gap-2 border-b px-4 py-2.5">
-          <h2 class="text-sm font-medium">题目描述</h2>
-          <Button size="xs" variant="ghost" @click="copy(statementText, 'fallback')">
-            <Check v-if="isCopied('fallback')" />
-            <Copy v-else />
-            {{ isCopied('fallback') ? '已复制' : '复制' }}
-          </Button>
-        </header>
-        <AnnouncementBody class="px-4 py-3 text-sm" :source="problem.statementHtml" />
-      </article>
-
-      <!-- Samples that were not part of a card. -->
-      <article
-        v-if="!hasSamples && problem.samples.length"
-        class="rounded-xl border bg-card"
-        data-slot="problem-card"
-      >
-        <header class="border-b px-4 py-2.5">
-          <h2 class="text-sm font-medium">样例输入输出</h2>
-        </header>
-        <div class="space-y-3 p-4">
-          <div
-            v-for="(sample, index) in problem.samples"
-            :key="index"
-            class="grid gap-3 md:grid-cols-2"
-          >
-            <pre
-              class="overflow-x-auto rounded-lg border p-3 font-mono text-xs"
-            >{{ sample.input }}</pre>
-            <pre
-              class="overflow-x-auto rounded-lg border p-3 font-mono text-xs"
-            >{{ sample.output }}</pre>
-          </div>
-        </div>
+        <AnnouncementBody v-else class="px-4 py-3 text-sm leading-relaxed" :source="card.html" format="statement" />
       </article>
     </template>
 
@@ -234,5 +254,27 @@ onMounted(() => {
     >
       还没有载入题目
     </div>
+
+    <Dialog v-model:open="stdDialogOpen">
+      <DialogContent class="grid max-h-[90vh] gap-3 overflow-y-auto sm:max-w-[min(72rem,92vw)]">
+        <DialogTitle>标程 · #{{ problem?.id }}</DialogTitle>
+        <DialogDescription class="sr-only">该题的标准程序</DialogDescription>
+        <div v-if="stdLoading" class="flex justify-center py-12">
+          <Loader2 class="animate-spin" />
+        </div>
+        <p v-else-if="stdError" class="text-sm text-muted-foreground">{{ stdError }}</p>
+        <div v-else-if="std" class="space-y-2">
+          <div class="flex justify-end">
+            <Button variant="outline" size="sm" @click="copy(std, 'std')">
+              <Check v-if="isCopied('std')" />
+              <Copy v-else />
+              复制代码
+            </Button>
+          </div>
+          <CodeEditor :model-value="std" :language-id="1" readonly height="60vh" />
+        </div>
+        <p v-else class="text-sm text-muted-foreground">该题暂无标程</p>
+      </DialogContent>
+    </Dialog>
   </div>
 </template>

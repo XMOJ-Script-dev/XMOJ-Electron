@@ -14,6 +14,16 @@ function record(ok, label, detail) {
     console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${label}${detail ? ` :: ${detail}` : ''}`);
 }
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+async function until(probe, timeoutMs = 30000, intervalMs = 500) {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+        const value = await probe();
+        if (value)
+            return value;
+        await wait(intervalMs);
+    }
+    return null;
+}
 app.on('ready', async () => {
     await import(new URL('../dist-electron/main.js', import.meta.url).href);
     let win = null;
@@ -102,8 +112,6 @@ app.on('ready', async () => {
     const sidebarMeasure = () => win.webContents.executeJavaScript(`(() => {
       const sidebar = document.querySelector('[data-slot="sidebar"]')
       const spacer = sidebar ? sidebar.firstElementChild : null
-      // The desktop panel is the only fixed-positioned child; a hover rail and
-      // the spacer also live inside [data-slot="sidebar"].
       const panels = sidebar
         ? Array.from(sidebar.children).filter((el) => getComputedStyle(el).position === 'fixed')
         : []
@@ -270,8 +278,6 @@ app.on('ready', async () => {
         .find((b) => b.textContent.trim() === ${JSON.stringify(label)})
       if (target) target.click()
     })()`);
-        // The problemset aggregates every upstream page before rendering. A
-        // cold CI runner can take much longer than a single-page request.
         const deadline = Date.now() + 120000;
         let heading = null;
         let settledAt = 0;
@@ -288,9 +294,6 @@ app.on('ready', async () => {
             const switched = heading !== null && heading !== before;
             const settled = isViewSettled(state);
             if (switched && settled) {
-                // A view with no table (讨论, 短消息) reports "empty" before its
-                // network read returns, so hold the result for a moment and prefer
-                // one that has rows.
                 if (state.rows > 0 || state.listItems > 0)
                     return { heading, rows: state.rows, text: state.text };
                 if (!settledAt)
@@ -394,9 +397,6 @@ app.on('ready', async () => {
   })()`);
     await wait(2200);
     const home = await win.webContents.executeJavaScript(`(() => {
-    // Scope to the promo banners, not every image on the page: announcement
-    // bodies also contain images, which the markdown pipeline handles. Banners
-    // are buttons, not links, so that clicking one stays inside the app.
     const banners = Array.from(document.querySelectorAll('[data-slot="promo-banner"]'))
       .map((banner) => {
         const img = banner.querySelector('img')
@@ -421,8 +421,6 @@ app.on('ready', async () => {
         document.querySelector('[data-slot="sidebar"]')?.firstElementChild
           ?.getBoundingClientRect().width ?? -1,
       ),
-      // The desktop panel is the fixed-positioned child; its visible width is
-      // what must stay at rail width so the icons are not clipped away.
       collapsedPanelWidth: Math.round(
         Array.from(document.querySelector('[data-slot="sidebar"]')?.children ?? [])
           .filter((el) => getComputedStyle(el).position === 'fixed')
@@ -477,8 +475,6 @@ app.on('ready', async () => {
     const mailText = await win.webContents.executeJavaScript('document.body.textContent');
     record(/新建会话|还没有会话/.test(mailText) && !/加载失败/.test(mailText), '短消息 rendered its list/empty state without error');
     console.log('\n  --- problem cards ---');
-    // The sidebar no longer has a 题目 entry, so a problem is opened the way a
-    // user does: from the first row of the 题库 table.
     await clickSidebar('题库');
     await wait(2500);
     const openedFromList = await win.webContents.executeJavaScript(`(() => {
@@ -536,9 +532,7 @@ app.on('ready', async () => {
     record(!cardState.escaped, 'statement entities are decoded, not shown as &lt;');
     console.log('\n  --- native navigation ---');
     const shellState = await win.webContents.executeJavaScript(`(() => ({
-    // No webview: the removed "站内浏览" view must not come back.
     webviews: document.querySelectorAll('webview').length,
-    // Every link that used to target a browser tab is gone.
     blankTargets: document.querySelectorAll('a[target="_blank"]').length,
     sidebarEntries: Array.from(document.querySelectorAll('[data-slot="sidebar"] button'))
       .map((b) => b.textContent.trim())
@@ -548,33 +542,74 @@ app.on('ready', async () => {
     record(shellState.blankTargets === 0, 'no link opens a browser tab', `${shellState.blankTargets}`);
     record(!shellState.sidebarEntries.some((label) => /站内浏览/.test(label)), 'the 站内浏览 entry is gone', JSON.stringify(shellState.sidebarEntries));
     await clickSidebar('竞赛&作业');
-    await wait(7000);
-    await win.webContents.executeJavaScript(`(() => {
-    const list = document.querySelector('.divide-y')
-    const first = list ? list.querySelector('button') : null
-    if (first) first.click()
-  })()`);
-    await wait(7000);
-    const rankOpened = await win.webContents.executeJavaScript(`(() => {
-    const button = Array.from(document.querySelectorAll('button')).find((b) => /OI 排名/.test(b.textContent))
-    if (!button) return false
-    button.click()
-    return true
-  })()`);
-    record(rankOpened, 'contest detail offers the native OI ranking');
+    const contestOrder = await until(() => win.webContents.executeJavaScript(`(() => {
+    const items = Array.from(document.querySelectorAll('.divide-y > button'))
+    if (!items.length) return null
+    const ended = []
+    const running = []
+    const rest = []
+    items.forEach((item, index) => {
+      const text = item.textContent
+      if (text.includes('已结束')) ended.push(index)
+      else if (text.includes('进行中')) running.push(index)
+      else rest.push(index)
+    })
+    return ended.concat(running, rest)
+  })()`), 30000);
+    record(Array.isArray(contestOrder) && contestOrder.length > 0, 'contest list rendered entries', JSON.stringify(contestOrder ?? []));
+    let rankOpened = false;
     let rankTable = { rows: 0, headers: 0, text: '' };
-    const rankDeadline = Date.now() + 25000;
-    while (Date.now() < rankDeadline) {
-        rankTable = await win.webContents.executeJavaScript(`(() => {
-      const rows = document.querySelectorAll('table tbody tr').length
-      const text = document.body.textContent
-      return { rows, headers: document.querySelectorAll('table thead th').length, text: text.slice(0, 120) }
+    const attempts = (contestOrder ?? []).slice(0, 6);
+    for (const index of attempts) {
+        await win.webContents.executeJavaScript(`(() => {
+      const items = Array.from(document.querySelectorAll('.divide-y > button'))
+      if (items[${index}]) items[${index}].click()
     })()`);
-        if (rankTable.rows > 0)
-            break;
-        await wait(700);
+        const detailReady = await until(() => win.webContents.executeJavaScript(`(() => {
+      const button = Array.from(document.querySelectorAll('button')).find((b) => /OI 排名/.test(b.textContent))
+      return button ? true : null
+    })()`), 25000);
+        if (detailReady) {
+            const clicked = await win.webContents.executeJavaScript(`(() => {
+        const button = Array.from(document.querySelectorAll('button')).find((b) => /OI 排名/.test(b.textContent))
+        if (!button) return false
+        button.click()
+        return true
+      })()`);
+            rankOpened = rankOpened || clicked;
+            await until(() => win.webContents.executeJavaScript(`(() => {
+        const rows = document.querySelectorAll('table tbody tr').length
+        if (rows > 0) return true
+        const panel = document.querySelector('[data-slot="dialog-content"]')
+        return panel && /该比赛还没有排名数据|加载失败/.test(panel.textContent) ? true : null
+      })()`), 25000);
+            rankTable = await win.webContents.executeJavaScript(`(() => {
+        const panel = document.querySelector('[data-slot="dialog-content"]')
+        return {
+          rows: document.querySelectorAll('table tbody tr').length,
+          headers: document.querySelectorAll('table thead th').length,
+          text: panel ? panel.textContent : '',
+        }
+      })()`);
+            await win.webContents.executeJavaScript(`(() => {
+        const close = Array.from(document.querySelectorAll('button')).find((b) => b.textContent.trim() === '关闭')
+        if (close) close.click()
+      })()`);
+            await wait(1000);
+            if (rankTable.rows > 0)
+                break;
+        }
+        await win.webContents.executeJavaScript(`(() => {
+      const back = Array.from(document.querySelectorAll('button')).find((b) => /返回列表/.test(b.textContent))
+      if (back) back.click()
+    })()`);
+        await until(() => win.webContents.executeJavaScript(`(() => {
+      const items = document.querySelectorAll('.divide-y > button').length
+      return document.body.textContent.includes('场比赛') && items > 0 ? true : null
+    })()`), 20000);
     }
-    record(rankTable.rows > 0, 'ranking table rendered rows', `rows=${rankTable.rows}`);
+    record(rankOpened, 'contest detail offers the native OI ranking', `attempts=${attempts.length}`);
+    record(rankTable.rows > 0, 'ranking table rendered rows', `rows=${rankTable.rows} headers=${rankTable.headers}`);
     record(!/加载失败/.test(rankTable.text), 'ranking loaded without error');
     await win.webContents.executeJavaScript(`(() => {
     const close = Array.from(document.querySelectorAll('button')).find((b) => b.textContent.trim() === '关闭')

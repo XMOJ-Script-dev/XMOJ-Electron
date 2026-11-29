@@ -1,6 +1,6 @@
-<script setup lang="ts">import { computed, onMounted, ref } from 'vue';
+<script setup lang="ts">import { computed, defineAsyncComponent, onMounted, ref, watch } from 'vue';
 import { useErrorToast } from '@/composables/useErrorToast';
-import { ChevronLeft, ChevronRight, RefreshCw, Trophy } from '@lucide/vue';
+import { ChevronLeft, ChevronRight, RefreshCw, Trophy, Play, Send } from '@lucide/vue';
 import { Button } from '@/components/ui/button';
 import UserChip from '@/components/UserChip.vue';
 import { Badge } from '@/components/ui/badge';
@@ -8,9 +8,11 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { fetchContestDetail, fetchContestList } from '@/services/api';
 import { useNavigation } from '@/stores/navigation';
 import { usePanel } from '@/stores/panel';
-import type { ContestDetail, ContestSummary } from '@/shared/types';
+import type { ContestDetail, ContestProblemSummary, ContestSummary } from '@/shared/types';
+const ContestReplay = defineAsyncComponent(() => import('@/components/ContestReplay.vue'));
 const navigation = useNavigation();
 const panel = usePanel();
+const webBuild = import.meta.env.VITE_WEB_BUILD === 'true';
 const contests = ref<ContestSummary[]>([]);
 const page = ref(1);
 const totalPages = ref(1);
@@ -21,7 +23,10 @@ const error = ref<string | null>(null);
 useErrorToast(error);
 const detail = ref<ContestDetail | null>(null);
 const detailLoading = ref(false);
+const replayOpen = ref(false);
+const replayAvailable = computed(() => detail.value?.contest.replay === true || detail.value?.contest.replay === 'Y');
 let token = 0;
+let detailRequest = 0;
 function statusOf(contest: ContestSummary): {
     label: string;
     tone: 'running' | 'upcoming' | 'ended';
@@ -79,30 +84,54 @@ function apply(value: {
     totalPages.value = value.totalPages;
     total.value = value.total;
 }
-async function openContest(contest: ContestSummary): Promise<void> {
+async function openContest(contest: ContestSummary | number): Promise<void> {
+    const contestId = typeof contest === 'number' ? contest : contest.contestId;
+    if (typeof contest !== 'number') {
+        navigation.viewContest(contestId);
+        return;
+    }
+    const current = ++detailRequest;
+    detail.value = null;
     detailLoading.value = true;
     error.value = null;
     try {
-        const first = await fetchContestDetail(contest.contestId, true);
+        const first = await fetchContestDetail(contestId, true);
+        if (current !== detailRequest) return;
         detail.value = first.value;
         if (first.fromCache) {
-            const fresh = await fetchContestDetail(contest.contestId, false);
+            const fresh = await fetchContestDetail(contestId, false);
+            if (current !== detailRequest) return;
             detail.value = fresh.value;
         }
     }
     catch (caught) {
+        if (current !== detailRequest) return;
         error.value = caught instanceof Error ? caught.message : String(caught);
     }
     finally {
-        detailLoading.value = false;
+        if (current === detailRequest) detailLoading.value = false;
     }
 }
 function closeContest(): void {
+    replayOpen.value = false;
     detail.value = null;
+    navigation.navigate('contests');
 }
 function openProblem(problemId: number | null): void {
-    if (problemId !== null)
-        navigation.viewProblem(problemId);
+    if (problemId !== null && detail.value)
+        navigation.viewContestProblem(detail.value.contest.contestId, problemId);
+}
+function submitProblem(problem: ContestProblemSummary): void {
+    const current = detail.value;
+    if (!current || problem.problemId === null)
+        return;
+    const index = current.problems.indexOf(problem);
+    if (index < 0)
+        return;
+    navigation.submitProblem(problem.problemId, {
+        contestId: current.contest.contestId,
+        contestPid: index,
+    });
 }
 function problemStatusClass(status: string | null | undefined): string {
     const value = String(status ?? '').toUpperCase();
@@ -128,8 +157,22 @@ function problemStatusLabel(status: string | null | undefined): string {
     return '未作答';
 }
 const detailStatus = computed(() => (detail.value ? statusOf(detail.value.contest) : null));
+watch(() => navigation.activeContestId.value, (contestId) => {
+    if (navigation.currentView.value !== 'contests') return;
+    if (contestId > 0) void openContest(contestId);
+    else {
+        detailRequest += 1;
+        detailLoading.value = false;
+        detail.value = null;
+        void load(contests.value.length === 0 ? 1 : page.value);
+    }
+});
 onMounted(() => {
-    void load(1).catch(() => undefined);
+    if (navigation.activeContestId.value > 0) {
+        void openContest(navigation.activeContestId.value).catch(() => undefined);
+    } else {
+        void load(1).catch(() => undefined);
+    }
 });
 </script>
 
@@ -158,7 +201,16 @@ onMounted(() => {
         >
           <RefreshCw :class="refreshing ? 'animate-spin' : ''" />
         </Button>
-        <!-- Both ranking boards live natively, reachable from the contest. -->
+        <Button
+          v-if="detail && replayAvailable && !webBuild"
+          variant="outline"
+          size="sm"
+          :disabled="detailLoading"
+          @click="panel.close(); replayOpen = true"
+        >
+          <Play />
+          回放
+        </Button>
         <Button
           v-if="detail"
           variant="outline"
@@ -180,7 +232,6 @@ onMounted(() => {
       </div>
     </div>
 
-    <!-- Contest catalogue -->
     <template v-if="!detail">
       <div v-if="loading && contests.length === 0" class="space-y-2">
         <Skeleton v-for="index in 6" :key="index" class="h-16 w-full rounded-lg" />
@@ -214,6 +265,7 @@ onMounted(() => {
               <span>#{{ contest.contestId }}</span>
               <span>{{ contest.startTime ?? '—' }}</span>
               <span>→ {{ contest.endTime ?? '—' }}</span>
+              <span v-if="contest.creator">创建者 {{ contest.creator }}</span>
             </span>
           </span>
         </button>
@@ -254,7 +306,6 @@ onMounted(() => {
       </div>
     </template>
 
-    <!-- One contest -->
     <template v-else>
       <div class="flex flex-wrap items-center gap-2 text-sm">
         <Badge v-if="detailStatus" :variant="detailStatus.tone === 'running' ? 'default' : 'secondary'">
@@ -270,24 +321,35 @@ onMounted(() => {
       </div>
 
       <div v-else-if="detail.problems.length" class="divide-y rounded-xl border">
-      <button
+        <div
           v-for="problem in detail.problems"
           :key="problem.num"
-          class="flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-accent/50"
-          @click="openProblem(problem.problemId)"
+          class="flex w-full items-center gap-3 px-4 py-2.5 transition-colors hover:bg-accent/50"
         >
-          <span
-            class="flex size-7 shrink-0 items-center justify-center rounded-md border font-mono text-xs"
-            :class="problemStatusClass(problem.status)"
-            :title="problemStatusLabel(problem.status)"
+          <button class="flex min-w-0 flex-1 items-center gap-3 text-left" @click="openProblem(problem.problemId)">
+            <span
+              class="flex size-7 shrink-0 items-center justify-center rounded-md border font-mono text-xs"
+              :class="problemStatusClass(problem.status)"
+              :title="problemStatusLabel(problem.status)"
+            >
+              {{ problem.num }}
+            </span>
+            <span class="min-w-0 flex-1 truncate text-sm">{{ problem.title }}</span>
+            <span v-if="problem.problemId" class="shrink-0 font-mono text-xs text-muted-foreground">
+              #{{ problem.problemId }}
+            </span>
+          </button>
+          <Button
+            v-if="problem.problemId"
+            variant="outline"
+            size="sm"
+            class="shrink-0"
+            @click="submitProblem(problem)"
           >
-            {{ problem.num }}
-          </span>
-          <span class="min-w-0 flex-1 truncate text-sm">{{ problem.title }}</span>
-          <span v-if="problem.problemId" class="shrink-0 font-mono text-xs text-muted-foreground">
-            #{{ problem.problemId }}
-          </span>
-        </button>
+            <Send />
+            提交
+          </Button>
+        </div>
       </div>
 
       <div
@@ -301,5 +363,6 @@ onMounted(() => {
         创建者 <UserChip :username="detail.contest.creator" :size="20" />
       </p>
     </template>
+    <ContestReplay v-if="replayOpen && detail" :contest-id="detail.contest.contestId" :title="detail.contest.title" @close="replayOpen = false" />
   </div>
 </template>

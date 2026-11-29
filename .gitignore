@@ -9,7 +9,10 @@ lerna-debug.log*
 
 node_modules
 dist
+web-dist
 dist-ssr
+.wrangler
+_worker.bundle
 # vite-plugin-electron emits the main/preload bundle here.
 dist-electron
 *.local
@@ -32,6 +35,12 @@ tests/live-login-report.txt
 # DOM snapshots captured from a logged-in page running the real userscript.
 # Regenerate with: npm run test:userscript -- --url=<page> --dump=tests/rendered-<page>.html
 tests/rendered-*.html
+
+# Live page dumps and audit scratch captured from xmoj.tech during verification.
+# Regenerable via tests/live-dump.ts / tests/live-dump2.ts; never commit.
+tests/live-dump/
+tests/tmp-audit-*
+tests/xmoj-script-ref/
 
 # Editor directories and files
 .vscode/*
