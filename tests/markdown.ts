@@ -22,6 +22,10 @@ console.log('\n=== LaTeX ===');
     check('currency is not treated as math', !currency.includes('katex'), currency.slice(0, 80));
     const broken = renderAnnouncement('$\\frac{1}{$');
     check('malformed math does not throw', typeof broken === 'string');
+    const rawHash = renderAnnouncement('输出为 $\\text{?y7M#}$ 的形式');
+    check('raw # inside \\text renders instead of erroring', rawHash.includes('katex') && !rawHash.includes('katex-error'), rawHash.slice(0, 200));
+    const escapedHash = renderAnnouncement('$\\text{\\#}$');
+    check('already escaped \\# keeps rendering', escapedHash.includes('katex') && !escapedHash.includes('katex-error'), escapedHash.slice(0, 160));
 }
 console.log('\n=== Markdown ===');
 {
