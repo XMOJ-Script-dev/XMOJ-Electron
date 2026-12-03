@@ -1,10 +1,11 @@
 <script setup lang="ts">import { ref } from 'vue';
-import { CloudDownload, CloudUpload, Monitor, Moon, RotateCcw, Sun, Trash2 } from '@lucide/vue';
+import { CloudDownload, CloudUpload, Monitor, Moon, PenLine, RotateCcw, Sun, TextCursorInput, Trash2, Type } from '@lucide/vue';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { clearPageCache, pullCloudSettings, pushCloudSettings } from '@/services/api';
 import { useToasts } from '@/stores/toasts';
 import { useSession } from '@/stores/session';
-import { applySyncedSettings, collectSyncedSettings, usePreferences, type Preferences, type ThemePreference, } from '@/stores/preferences';
+import { applySyncedSettings, collectSyncedSettings, usePreferences, ZOOM_MAX, ZOOM_MIN, ZOOM_STEP, type FontPreference, type Preferences, type ThemePreference, } from '@/stores/preferences';
 const { preferences, resolvedTheme, reset } = usePreferences();
 const toasts = useToasts();
 const session = useSession();
@@ -74,6 +75,16 @@ const THEMES: {
     { value: 'dark', label: '暗色', icon: Moon },
     { value: 'auto', label: '跟随系统', icon: Monitor },
 ];
+const FONTS: {
+    value: FontPreference;
+    label: string;
+    hint: string;
+    icon: typeof Sun;
+}[] = [
+    { value: 'default', label: '默认字体', hint: 'Inter + 系统无衬线字体', icon: Type },
+    { value: 'wenkai', label: '霞鹜文楷', hint: 'LXGW WenKai 开源楷体', icon: PenLine },
+    { value: 'custom', label: '自定义', hint: '输入本机已安装字体的名称', icon: TextCursorInput },
+];
 const toggles: {
     key: keyof Preferences;
     label: string;
@@ -136,6 +147,54 @@ const toggles: {
           {{ option.label }}
         </Button>
       </div>
+    </section>
+
+    <section class="space-y-3 rounded-xl border p-4">
+      <h2 class="text-sm font-medium">界面字体</h2>
+      <div class="flex flex-wrap gap-2">
+        <Button
+          v-for="option in FONTS"
+          :key="option.value"
+          :variant="preferences.fontFamily === option.value ? 'default' : 'outline'"
+          size="sm"
+          :title="option.hint"
+          @click="preferences.fontFamily = option.value"
+        >
+          <component :is="option.icon" />
+          {{ option.label }}
+        </Button>
+      </div>
+      <div v-if="preferences.fontFamily === 'custom'" class="space-y-2">
+        <Input
+          v-model="preferences.customFont"
+          class="max-w-md"
+          placeholder='"Microsoft YaHei", 思源宋体, "LXGW WenKai Mono"'
+          maxlength="200"
+        />
+        <p class="text-xs text-muted-foreground">
+          留空时回退到默认字体。
+        </p>
+      </div>
+    </section>
+
+    <section class="space-y-3 rounded-xl border p-4">
+      <h2 class="text-sm font-medium">界面缩放</h2>
+      <div class="flex items-center gap-3">
+        <input
+          v-model.number="preferences.zoom"
+          type="range"
+          :min="ZOOM_MIN"
+          :max="ZOOM_MAX"
+          :step="ZOOM_STEP"
+          class="h-1.5 flex-1 cursor-pointer appearance-none rounded-full bg-muted accent-primary"
+        />
+        <span class="w-16 shrink-0 text-right font-mono text-sm tabular-nums">
+          {{ Math.round(preferences.zoom * 100) }}%
+        </span>
+      </div>
+      <p class="text-xs text-muted-foreground">
+        缩放整个界面（字体与布局），范围 80%–150%。
+      </p>
     </section>
 
     <section class="divide-y rounded-xl border">

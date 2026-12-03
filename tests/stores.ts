@@ -225,6 +225,12 @@ console.log('\n=== preferences: exposed constants ===');
     check('storage key stable', prefs.PREFERENCES_STORAGE_KEY === KEY, prefs.PREFERENCES_STORAGE_KEY);
     check('7 synced keys', prefs.SYNCED_PREFERENCE_KEYS.length === 7, String(prefs.SYNCED_PREFERENCE_KEYS.length));
     check('theme default auto', prefs.DEFAULT_PREFERENCES.theme === 'auto', prefs.DEFAULT_PREFERENCES.theme);
+    check('font default is default', prefs.DEFAULT_PREFERENCES.fontFamily === 'default');
+    check('custom font default empty', prefs.DEFAULT_PREFERENCES.customFont === '');
+    check('custom font option available', prefs.FONT_PREFERENCES.includes('custom'));
+    check('font choice is device-local (not cloud-synced)', !(prefs.SYNCED_PREFERENCE_KEYS as readonly string[]).includes('fontFamily'));
+    check('zoom default 100%', prefs.DEFAULT_PREFERENCES.zoom === 1);
+    check('zoom clamps to 80%–150%', prefs.normaliseZoom(5) === 1.5 && prefs.normaliseZoom(0.1) === 0.8 && prefs.normaliseZoom(1.2) === 1.2);
     check('animations default true', prefs.DEFAULT_PREFERENCES.animations === true);
     check('autoRefreshSeconds default 10', prefs.DEFAULT_PREFERENCES.autoRefreshSeconds === 10, String(prefs.DEFAULT_PREFERENCES.autoRefreshSeconds));
 }

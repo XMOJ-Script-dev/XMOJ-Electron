@@ -387,6 +387,7 @@ export const IPC = {
     appFetchJson: 'xmoj:app:fetch-json',
     appDialog: 'xmoj:app:dialog',
     appOpenLink: 'xmoj:app:open-link',
+    appSaveImage: 'xmoj:app:save-image',
     sourceDetails: 'xmoj:source:details',
     appQuitConfirm: 'xmoj:app:quit-confirm',
     appQuitRequested: 'xmoj:app:quit-requested',

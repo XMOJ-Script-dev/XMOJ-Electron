@@ -1,7 +1,7 @@
 {
   "name": "xmoj-electron",
   "private": true,
-  "version": "1.1.2",
+  "version": "1.2.0",
   "description": "基于 xmoj.tech 的桌面客户端",
   "type": "module",
   "scripts": {
@@ -66,6 +66,7 @@
     "dompurify": "^3.4.17",
     "fflate": "^0.8.3",
     "katex": "^0.19.0",
+    "lxgw-wenkai-webfont": "^1.7.0",
     "marked": "^18.1.0",
     "monaco-editor": "^0.53.0",
     "node-html-parser": "^9.0.4",

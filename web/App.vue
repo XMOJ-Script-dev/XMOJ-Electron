@@ -17,6 +17,7 @@ import Mail from '../src/pages/Mail.vue';
 import Compare from '../src/pages/Compare.vue';
 import Settings from '../src/pages/Settings.vue';
 import NotificationToasts from '../src/components/NotificationToasts.vue';
+import ImageZoom from '../src/components/ImageZoom.vue';
 import type { ViewId } from '../src/stores/navigation';
 import { useNavigation } from '../src/stores/navigation';
 import { usePanel } from '../src/stores/panel';
@@ -83,6 +84,7 @@ onMounted(() => {
     <ToastStack />
     <MessageBox />
     <NotificationToasts />
+    <ImageZoom />
     <WebPanelHost v-if="panel.kind.value" />
   </SidebarProvider>
 </template>

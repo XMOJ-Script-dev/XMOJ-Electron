@@ -63,6 +63,10 @@ console.log('\n=== markdown that also contains inline html ===');
     check('link converted', /<a\b[^>]*href="https:\/\/example\.com\/terms\.html"/.test(html), html.slice(0, 260))
     check('list converted', /<ul>|<li>/.test(html), html.slice(0, 300))
     check('no raw markdown headings left', !/#{3,}/.test(html), html.slice(0, 120))
+    const mergedTable = renderAnnouncement('<table><tr><td rowspan="2">A</td><td>B</td></tr><tr><td>C</td></tr></table>', 'markdown')
+    check('html table rowspan preserved', /rowspan="2"/.test(mergedTable), mergedTable.slice(0, 240))
+    const mergedColumns = renderAnnouncement('<table><tr><td colspan="3">A</td></tr><tr><td>B</td><td>C</td><td>D</td></tr></table>', 'markdown')
+    check('html table colspan preserved', /colspan="3"/.test(mergedColumns), mergedColumns.slice(0, 240))
     check('no raw link syntax left', !/\]\(https/.test(html), html.slice(0, 200))
 }console.log('\n=== edge cases ===');
 {

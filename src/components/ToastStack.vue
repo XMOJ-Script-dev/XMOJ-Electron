@@ -29,7 +29,7 @@ const TONE = {
 
 <template>
   <div
-    class="pointer-events-none fixed bottom-4 left-1/2 z-[60] flex w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 flex-col gap-2"
+    class="pointer-events-none fixed bottom-4 left-1/2 z-[80] flex w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 flex-col gap-2"
   >
     <TransitionGroup
       enter-from-class="translate-y-2 opacity-0"

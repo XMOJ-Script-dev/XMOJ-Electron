@@ -69,7 +69,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="pointer-events-none fixed right-4 bottom-4 z-50 flex w-80 flex-col gap-2">
+  <div class="pointer-events-none fixed right-4 bottom-4 z-[75] flex w-80 flex-col gap-2">
     <div
       v-for="notice in notices"
       :key="noticeKey(notice)"

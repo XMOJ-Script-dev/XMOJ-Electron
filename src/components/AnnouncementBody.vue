@@ -28,6 +28,7 @@ const rendered = computed(() => {
   max-width: 100%;
   height: auto;
   border-radius: 0.375rem;
+  cursor: zoom-in;
 }
 
 .announcement-body p {
@@ -167,7 +168,6 @@ const rendered = computed(() => {
 .dark .announcement-body .token:is(.number, .function) { color: #fcd34d; }
 .dark .announcement-body .token:is(.class-name, .builtin, .tag, .property) { color: #7dd3fc; }
 .service-notice {
-  font-family: 'Playfair Display', Georgia, serif;
   font-size: 0.9rem;
   line-height: 1.5;
 }

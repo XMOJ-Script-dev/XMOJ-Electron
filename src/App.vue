@@ -20,6 +20,7 @@ import ToastStack from '@/components/ToastStack.vue';
 import PanelHost from '@/components/PanelHost.vue';
 import MessageBox from '@/components/MessageBox.vue';
 import { showDialog } from '@/stores/dialog';
+import ImageZoom from '@/components/ImageZoom.vue';
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar';
 import { useSession } from '@/stores/session';
 import { useNavigation } from '@/stores/navigation';
@@ -88,5 +89,6 @@ onMounted(() => {
     <ToastStack />
     <PanelHost />
     <MessageBox />
+    <ImageZoom />
   </SidebarProvider>
 </template>

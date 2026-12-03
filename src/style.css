@@ -1,5 +1,7 @@
 
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+@import "lxgw-wenkai-webfont/lxgwwenkai-regular.css";
+@import "lxgw-wenkai-webfont/lxgwwenkai-bold.css";
 
 @import "tailwindcss";
 @import "tw-animate-css";
@@ -110,6 +112,11 @@ body {
   --radius-xl: calc(var(--radius) + 4px);
 }
 
+:root[data-font="wenkai"] {
+  font-family: "LXGW WenKai", Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", "Noto Sans CJK SC", Avenir, Helvetica, Arial, sans-serif;
+  font-synthesis: weight;
+}
+
 .dark {
   --background: oklch(0.141 0.005 285.823);
   --foreground: oklch(0.985 0 0);
@@ -150,5 +157,11 @@ body {
   }
   body {
     @apply bg-background text-foreground;
+  }
+  button,
+  [role="button"],
+  [data-slot="button"] {
+    -webkit-user-select: none;
+    user-select: none;
   }
 }

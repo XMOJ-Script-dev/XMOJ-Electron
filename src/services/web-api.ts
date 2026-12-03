@@ -349,6 +349,13 @@ export function installWebApi(): void {
                 if (!['http:', 'https:'].includes(url.protocol)) throw new Error('不支持此链接类型');
                 window.location.assign(url.href);
             },
+            saveImage: async () => {
+                throw new Error('网页版暂不支持保存图片');
+            },
+            setZoom: (factor: number) => {
+                const value = Number.isFinite(factor) ? Math.min(1.5, Math.max(0.8, factor)) : 1;
+                document.documentElement.style.zoom = String(value);
+            },
             version: async () => '网页版',
             setConfirmLeave: async () => ({ enabled: false }),
             fetchJson: async () => unavailable(),

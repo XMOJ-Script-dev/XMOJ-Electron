@@ -52,6 +52,13 @@ export function htmlToMarkdown(source: string): string {
                 return `${'  '.repeat(depth)}${node.tagName === 'OL' ? `${index + 1}.` : '-'} ${body}`;
             }).join('\n') + '\n\n';
             case 'table': {
+                const merged = [...node.querySelectorAll('[rowspan],[colspan]')]
+                    .some(cell => Number(cell.getAttribute('rowspan')) > 1 || Number(cell.getAttribute('colspan')) > 1);
+                if (merged) {
+                    const html = node.outerHTML ?? '';
+                    const compact = html.includes('<pre') ? html : html.replace(/>\s+</g, '><').replace(/\s+/g, ' ');
+                    return `\n\n${compact}\n\n`;
+                }
                 const rows = [...node.querySelectorAll('tr')].map(row => [...row.querySelectorAll('th,td')].map(cell => convert(cell, depth).trim().replace(/\n+/g, ' ').replace(/\|/g, '\\|')));
                 if (!rows.length) return '';
                 return '\n\n' + rows.flatMap((row, index) => [`| ${row.join(' | ')} |`, ...(index === 0 ? [`| ${row.map(() => '---').join(' | ')} |`] : [])]).join('\n') + '\n\n';

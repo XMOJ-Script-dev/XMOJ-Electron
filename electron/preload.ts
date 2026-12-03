@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron';
+import { contextBridge, ipcRenderer, webFrame } from 'electron';
 import { IPC, type AvatarInfo, type CachedValue, type CommunityNotification, type ContestDetail, type ContestListPage, type ContestProblem, type ContestRank, type DialogRequest, type DiffLine, type ExportResult, type HomeSnapshot, type IpcResult, type JsonFetchResult, type LoginRequest, type LoginResult, type MonthlyBoard, type NavInfo, type ProblemsetPage, type ProblemsetQuery, type ProblemDetail, type SessionState, type SoftwareEntry, type StatusPage, type StatusQuery, type SubmitRequest, type SubmitResult, type UserInfo, type UserProfile, } from '../src/shared/types.ts';
 async function invoke<T>(channel: string, payload?: unknown): Promise<T> {
     const result = (await ipcRenderer.invoke(channel, payload)) as IpcResult<T>;
@@ -66,6 +66,11 @@ const api = {
     app: {
         respondQuit: (confirmed: boolean) => invoke<void>(IPC.appQuitResponse, { confirmed }),
         openLink: (url: string) => invoke<void>(IPC.appOpenLink, { url }),
+        saveImage: (url: string) => invoke<{
+            saved: boolean;
+            canceled?: boolean;
+            path?: string | null;
+        }>(IPC.appSaveImage, { url }),
         version: () => invoke<{
             version: string;
         }>(IPC.appVersion).then((r) => r.version),
@@ -76,6 +81,10 @@ const api = {
         setConfirmLeave: (enabled: boolean) => invoke<{
             enabled: boolean;
         }>(IPC.appQuitConfirm, { enabled }).then((r) => r.enabled),
+        setZoom: (factor: number) => {
+            const value = Number.isFinite(factor) ? Math.min(1.5, Math.max(0.8, factor)) : 1;
+            webFrame.setZoomFactor(value);
+        },
     },
     monthly: {
         board: (cacheFirst = false) => invoke<MonthlyBoard>(IPC.monthlyBoard, { cacheFirst }),
