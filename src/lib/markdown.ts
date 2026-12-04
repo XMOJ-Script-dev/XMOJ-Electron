@@ -2,9 +2,12 @@ import DOMPurify from 'dompurify';
 import katex from 'katex';
 import { markdown } from './markdown-extensions.ts';
 const PLACEHOLDER = '\u0000MATH';
+function escapeTexSpecialChars(tex: string): string {
+    return tex.replace(/(?<!\\)#/g, '\\#');
+}
 export function renderMath(tex: string, displayMode: boolean): string {
     try {
-        return katex.renderToString(tex, {
+        return katex.renderToString(escapeTexSpecialChars(tex), {
             displayMode,
             throwOnError: false,
             strict: false,

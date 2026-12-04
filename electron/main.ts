@@ -1,6 +1,7 @@
 import { app, BrowserWindow, WebContentsView, dialog, ipcMain, Menu, net, shell } from 'electron';
 import type { DownloadItem, Event as ElectronEvent, WebContents } from 'electron';
 import { readFileSync } from 'node:fs';
+import { writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { IPC, XMOJ_ORIGIN, type AvatarInfo, type CommunityNotification, type ContestDetail, type ContestListPage, type ContestProblem, type ContestRank, type CachedValue, type DialogButton, type DiffLine, type ExportResult, type IpcResult, type JsonFetchResult, type MonthlyBoard, type NavInfo, type SoftwareEntry, type UserInfo, type UserProfile, type UserTag, type ProblemsetPage, type ProblemDetail, type SessionState, type StatusPage, type SubmitResult, type LoginResult, type HomeSnapshot, } from '../src/shared/types.ts';
@@ -694,6 +695,59 @@ function registerIpc(): void {
     });
     handle<void>(IPC.appOpenLink, async (payload) => {
         await openLink(asString((payload as Record<string, unknown>)?.url));
+    });
+    handle<{
+        saved: boolean;
+        canceled?: boolean;
+        path?: string | null;
+    }>(IPC.appSaveImage, async (payload) => {
+        const url = asString((payload as Record<string, unknown>)?.url);
+        let parsed: URL;
+        try {
+            parsed = new URL(url);
+        }
+        catch {
+            throw new Error('无效的图片地址');
+        }
+        if (!['https:', 'http:'].includes(parsed.protocol))
+            throw new Error('不支持的图片地址');
+        const response = await net.fetch(parsed.href, { redirect: 'follow', credentials: 'omit' });
+        if (!response.ok)
+            throw new Error(`HTTP ${response.status}`);
+        const maxBytes = 25 * 1024 * 1024;
+        const declared = Number(response.headers.get('content-length') ?? '0');
+        if (Number.isFinite(declared) && declared > maxBytes)
+            throw new Error('图片过大（超过 25 MB）');
+        const buffer = Buffer.from(await response.arrayBuffer());
+        if (buffer.length > maxBytes)
+            throw new Error('图片过大（超过 25 MB）');
+        const rawName = (() => {
+            const last = parsed.pathname.split('/').pop() ?? '';
+            try {
+                return decodeURIComponent(last);
+            }
+            catch {
+                return last;
+            }
+        })() || 'image';
+        let fileName = rawName.replace(/[\\/:*?"<>|]+/g, '_');
+        if (!/\.[a-z0-9]{1,5}$/i.test(fileName)) {
+            const type = String(response.headers.get('content-type') ?? '').toLowerCase();
+            const extension = type.includes('jpeg') ? 'jpg'
+                : type.includes('png') ? 'png'
+                    : type.includes('gif') ? 'gif'
+                        : type.includes('webp') ? 'webp'
+                            : type.includes('svg') ? 'svg'
+                                : type.includes('bmp') ? 'bmp'
+                                    : 'png';
+            fileName = `${fileName}.${extension}`;
+        }
+        const options = { title: '保存图片', defaultPath: fileName };
+        const target = win ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options);
+        if (target.canceled || !target.filePath)
+            return { saved: false, canceled: true };
+        await writeFile(target.filePath, buffer);
+        return { saved: true, path: target.filePath };
     });
     handle<import('../src/shared/types.ts').JudgeDetails>(IPC.sourceDetails, async (payload) => {
         const solutionId = Number((payload as Record<string, unknown>)?.solutionId);

@@ -1,10 +1,12 @@
 <script setup lang="ts">import { computed, defineAsyncComponent, onMounted, ref, watch } from 'vue';
 import { useErrorToast } from '@/composables/useErrorToast';
-import { ChevronLeft, ChevronRight, RefreshCw, Trophy, Play, Send } from '@lucide/vue';
+import { ChevronLeft, RefreshCw, Search, Trophy, Play, Send, X } from '@lucide/vue';
 import { Button } from '@/components/ui/button';
 import UserChip from '@/components/UserChip.vue';
 import { Badge } from '@/components/ui/badge';
+import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
+import Pagination from '@/components/Pagination.vue';
 import { fetchContestDetail, fetchContestList } from '@/services/api';
 import { useNavigation } from '@/stores/navigation';
 import { usePanel } from '@/stores/panel';
@@ -13,11 +15,17 @@ const ContestReplay = defineAsyncComponent(() => import('@/components/ContestRep
 const navigation = useNavigation();
 const panel = usePanel();
 const webBuild = import.meta.env.VITE_WEB_BUILD === 'true';
+const PAGE_SIZE = 30;
 const contests = ref<ContestSummary[]>([]);
+const allContests = ref<ContestSummary[]>([]);
 const page = ref(1);
+const filteredPage = ref(1);
 const totalPages = ref(1);
 const total = ref(0);
+const query = ref('');
 const loading = ref(false);
+const loadingAll = ref(false);
+const allLoaded = ref(false);
 const refreshing = ref(false);
 const error = ref<string | null>(null);
 useErrorToast(error);
@@ -25,6 +33,22 @@ const detail = ref<ContestDetail | null>(null);
 const detailLoading = ref(false);
 const replayOpen = ref(false);
 const replayAvailable = computed(() => detail.value?.contest.replay === true || detail.value?.contest.replay === 'Y');
+const isSearching = computed(() => query.value.trim().length > 0);
+const filteredContests = computed(() => {
+    const value = query.value.trim().toLowerCase();
+    if (!value)
+        return [];
+    return allContests.value.filter((contest) =>
+        String(contest.contestId).includes(value) ||
+        contest.title.toLowerCase().includes(value));
+});
+const filteredTotalPages = computed(() => Math.max(1, Math.ceil(filteredContests.value.length / PAGE_SIZE)));
+const visibleContests = computed(() => {
+    if (!isSearching.value)
+        return contests.value;
+    const start = (filteredPage.value - 1) * PAGE_SIZE;
+    return filteredContests.value.slice(start, start + PAGE_SIZE);
+});
 let token = 0;
 let detailRequest = 0;
 function statusOf(contest: ContestSummary): {
@@ -83,6 +107,40 @@ function apply(value: {
     contests.value = value.list;
     totalPages.value = value.totalPages;
     total.value = value.total;
+}
+async function ensureAllContests(): Promise<void> {
+    if (allLoaded.value || loadingAll.value)
+        return;
+    loadingAll.value = true;
+    const collected: ContestSummary[] = [];
+    try {
+        const first = await fetchContestList(1, true);
+        collected.push(...first.value.list);
+        const pages = Math.max(1, first.value.totalPages);
+        for (let current = 2; current <= pages; current += 1) {
+            const result = await fetchContestList(current, true);
+            collected.push(...result.value.list);
+        }
+        allContests.value = collected;
+        allLoaded.value = true;
+    }
+    catch (caught) {
+        error.value = caught instanceof Error ? caught.message : String(caught);
+    }
+    finally {
+        loadingAll.value = false;
+    }
+}
+function applySearch(): void {
+    query.value = query.value.trim();
+    filteredPage.value = 1;
+    if (query.value)
+        void ensureAllContests();
+}
+function clearSearch(): void {
+    query.value = '';
+    filteredPage.value = 1;
+    void load(1);
 }
 async function openContest(contest: ContestSummary | number): Promise<void> {
     const contestId = typeof contest === 'number' ? contest : contest.contestId;
@@ -157,6 +215,11 @@ function problemStatusLabel(status: string | null | undefined): string {
     return '未作答';
 }
 const detailStatus = computed(() => (detail.value ? statusOf(detail.value.contest) : null));
+watch(query, (value) => {
+    filteredPage.value = 1;
+    if (value.trim())
+        void ensureAllContests();
+});
 watch(() => navigation.activeContestId.value, (contestId) => {
     if (navigation.currentView.value !== 'contests') return;
     if (contestId > 0) void openContest(contestId);
@@ -233,13 +296,53 @@ onMounted(() => {
     </div>
 
     <template v-if="!detail">
-      <div v-if="loading && contests.length === 0" class="space-y-2">
+      <form class="flex items-center gap-2" @submit.prevent="applySearch">
+        <div class="relative flex-1">
+          <Search
+            class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+          />
+          <Input
+            v-model="query"
+            class="pl-9"
+            placeholder="按编号或标题搜索竞赛或作业"
+            :disabled="loading"
+          />
+        </div>
+        <Button type="submit" :disabled="loading || loadingAll">搜索</Button>
+        <Button
+          v-if="query"
+          type="button"
+          variant="ghost"
+          :disabled="loading"
+          @click="clearSearch"
+        >
+          <X />
+          清除
+        </Button>
+      </form>
+
+      <div v-if="isSearching" class="flex items-center gap-2 text-xs text-muted-foreground">
+        <template v-if="loadingAll">
+          <RefreshCw class="size-3.5 animate-spin" />
+          <span>正在载入全部竞赛…</span>
+        </template>
+        <template v-else>
+          <span>共 {{ allContests.length }} 场 · 每页 {{ PAGE_SIZE }} 场</span>
+          <span>· 匹配 {{ filteredContests.length }} 场</span>
+        </template>
+      </div>
+
+      <div v-if="loading && !isSearching && contests.length === 0" class="space-y-2">
         <Skeleton v-for="index in 6" :key="index" class="h-16 w-full rounded-lg" />
       </div>
 
-      <div v-else-if="contests.length" class="divide-y rounded-xl border">
+      <div v-else-if="loadingAll && !filteredContests.length" class="space-y-2">
+        <Skeleton v-for="index in 6" :key="index" class="h-16 w-full rounded-lg" />
+      </div>
+
+      <div v-else-if="visibleContests.length" class="divide-y rounded-xl border">
         <button
-          v-for="contest in contests"
+          v-for="contest in visibleContests"
           :key="contest.contestId"
           class="flex w-full items-start gap-3 p-4 text-left transition-colors hover:bg-accent/50"
           @click="openContest(contest)"
@@ -275,35 +378,23 @@ onMounted(() => {
         v-else
         class="rounded-xl border border-dashed px-4 py-12 text-center text-sm text-muted-foreground"
       >
-        没有比赛
+        <template v-if="isSearching">没有匹配「{{ query.trim() }}」的竞赛或作业</template>
+        <template v-else>没有比赛</template>
       </div>
 
-      <div v-if="totalPages > 1" class="flex items-center justify-between">
-        <p class="text-sm text-muted-foreground">
-          第 <span class="font-medium text-foreground">{{ page }}</span> 页 / 共
-          <span class="font-medium text-foreground">{{ totalPages }}</span> 页
-        </p>
-        <div class="flex gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            :disabled="page <= 1 || refreshing"
-            @click="load(page - 1)"
-          >
-            <ChevronLeft />
-            上一页
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            :disabled="page >= totalPages || refreshing"
-            @click="load(page + 1)"
-          >
-            下一页
-            <ChevronRight />
-          </Button>
-        </div>
-      </div>
+      <Pagination
+        v-if="isSearching && filteredContests.length"
+        v-model:page="filteredPage"
+        :total-pages="filteredTotalPages"
+        :disabled="loadingAll"
+      />
+      <Pagination
+        v-else-if="!isSearching && totalPages > 1"
+        :page="page"
+        :total-pages="totalPages"
+        :disabled="refreshing"
+        @update:page="load"
+      />
     </template>
 
     <template v-else>
