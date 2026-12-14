@@ -69,7 +69,7 @@
     "lxgw-wenkai-webfont": "^1.7.0",
     "marked": "^18.1.0",
     "monaco-editor": "^0.53.0",
-    "node-html-parser": "^9.0.4",
+    "node-html-parser": "^9.0.22",
     "prismjs": "^1.30.0",
     "reka-ui": "^2.10.1",
     "tailwind-merge": "^3.6.0",
